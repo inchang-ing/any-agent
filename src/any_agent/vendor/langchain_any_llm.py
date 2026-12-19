@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping
 from typing import (
     Any,
@@ -129,17 +130,18 @@ def _openai_tool_calls_from_message(message: AIMessage) -> list[dict[str, Any]]:
     attached to the raw provider dicts, so those fields are merged back by id
     when the raw tool calls survived in `additional_kwargs`.
     """
-    parsed = [
-        _lc_tool_call_to_openai_tool_call(tc) for tc in message.tool_calls
-    ]
-    raw_by_id = {
-        raw.get("id"): raw
-        for raw in message.additional_kwargs.get("tool_calls", [])
-        if isinstance(raw, dict)
-    }
+    parsed = [_lc_tool_call_to_openai_tool_call(tc) for tc in message.tool_calls]
+    # Only restore extras for a one-to-one match, even when the ID is None.
+    extras: dict[str | None, Any] = {}
+    for raw in message.additional_kwargs.get("tool_calls") or []:
+        if isinstance(raw, dict):
+            key = raw.get("id")
+            extras[key] = raw.get("extra_content") if key not in extras else None
+
+    counts = Counter(call["id"] for call in parsed)
     for out in parsed:
-        extra = raw_by_id.get(out["id"], {}).get("extra_content")
-        if extra is not None:
+        extra = extras.get(out["id"])
+        if extra is not None and counts[out["id"]] == 1:
             out["extra_content"] = extra
     return parsed
 
